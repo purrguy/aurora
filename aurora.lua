@@ -258,6 +258,26 @@ Aurora.Icons = {
 	["chevron"]   = "rbxassetid://10709790948",
 	["check"]     = "rbxassetid://10709790644",
 	["info"]      = "rbxassetid://10723415903",
+	-- Built-in Lucide asset ids used by hub tabs. Keeping them here means
+	-- every tab resolves to a distinct image even when the Lucide pack fails
+	-- to download (or the executor blocks the raw GitHub request).
+	["hexagon"]     = "rbxassetid://127592089339199",
+	["footprints"]  = "rbxassetid://139192589041315",
+	["map-pin"]     = "rbxassetid://84279202219901",
+	["timer"]       = "rbxassetid://85473888890506",
+	["bot"]         = "rbxassetid://80451686744860",
+	["package"]     = "rbxassetid://97261141732706",
+	["target"]      = "rbxassetid://87563802520297",
+	["chart-column"] = "rbxassetid://97915995538580",
+	["bar-chart-3"] = "rbxassetid://97915995538580",
+	["paintbrush"]  = "rbxassetid://125572663700289",
+	["signpost"]    = "rbxassetid://106584743791433",
+	["activity"]    = "rbxassetid://94212016861936",
+	["crown"]       = "rbxassetid://127843403295538",
+	["link"]        = "rbxassetid://131607023382430",
+	["folder"]      = "rbxassetid://80846616596607",
+	["map"]         = "rbxassetid://95107167260947",
+	["backpack"]    = "rbxassetid://140420225386018",
 }
 
 ----------------------------------------------------------------------
@@ -407,13 +427,35 @@ local function ShowUziDecor()
 				if id then img.Image = id end
 			end
 			if on then
-				img.Visible = true
+				-- Page backgrounds (HideFully) are owned by a tab and must stay
+				-- hidden until RefreshWindowPageBg() selects the active one.
+				img.Visible = not entry.HideFully
 				img.ImageTransparency = entry.Base ~= nil and entry.Base or Aurora.UziOverlayTransparency
 			else
 				img.ImageTransparency = 1
 				if entry.HideFully then
 					img.Visible = false
 				end
+			end
+		end
+	end
+end
+
+-- Uzi page art: only the CURRENT tab's background image may be visible.
+-- ShowUziDecor() intentionally leaves HideFully entries hidden, so this is
+-- the single place that decides which tab background is shown after theme
+-- switches, transparency updates and tab selection.
+local function RefreshWindowPageBg(window)
+	if not window then return end
+	local active = window.CurrentTab
+	local uziOn = ShouldUseUziImages()
+	for _, tab in ipairs(window.Tabs or {}) do
+		local bg = tab.PageBg
+		if bg then
+			local show = uziOn and tab == active and not tab.Hidden and bg.Image ~= "" and bg.Parent ~= nil
+			bg.Visible = show
+			if show then
+				bg.ImageTransparency = Aurora.UziOverlayTransparency
 			end
 		end
 	end
@@ -552,6 +594,9 @@ function Aurora:SetUziTransparency(overlayT, windowT)
 	if ShouldUseUziImages() then
 		ShowUziDecor()
 	end
+	for _, window in ipairs(Aurora.Windows) do
+		RefreshWindowPageBg(window)
+	end
 end
 
 local function UITrans(base)
@@ -600,6 +645,7 @@ function Aurora:SetUITransparency(t)
 	Aurora.UITransparency = math.clamp(t, 0, 0.85)
 	for _, window in ipairs(Aurora.Windows) do
 		ApplyWindowUITransparency(window)
+		RefreshWindowPageBg(window)
 	end
 end
 
@@ -1035,6 +1081,9 @@ function Aurora:SetTheme(name)
 	else
 		HideUziDecor() -- keep ImageLabels, fully transparent
 	end
+	for _, window in ipairs(Aurora.Windows) do
+		RefreshWindowPageBg(window)
+	end
 
 	-- walk backwards so destroyed instances can be pruned in the same pass
 	for index = #ThemeBindings, 1, -1 do
@@ -1279,6 +1328,7 @@ function Aurora:CreateWindow(config)
 		DecorImage(topbar, id, Aurora.UziOverlayTransparency, 0, true)
 	end
 	local topbarFill = New("Frame", {   -- square off bottom corners
+		Name = "TopbarFill",
 		Size = UDim2.new(1, 0, 0, 14),
 		Position = UDim2.new(0, 0, 1, -14),
 		BorderSizePixel = 0,
@@ -1419,7 +1469,8 @@ function Aurora:CreateWindow(config)
 	window.Sidebar = sidebar
 	RegisterUIPart(window, sidebar, 0)
 	-- square off the top corners (butt joint under the flat topbar); bottom stays round
-	New("Frame", {
+	local sidebarTopFill = New("Frame", {
+		Name = "SidebarTopFill",
 		Size = UDim2.new(1, 0, 0, 10),
 		Position = UDim2.fromOffset(0, 0),
 		BorderSizePixel = 0,
@@ -1427,6 +1478,7 @@ function Aurora:CreateWindow(config)
 		Theme = { BackgroundColor3 = "Sidebar" },
 		Parent = sidebar,
 	})
+	RegisterUIPart(window, sidebarTopFill, 0)
 	do
 		local id = RandomUziImage()
 		DecorImage(sidebar, id, Aurora.UziOverlayTransparency, 0, true)
@@ -1549,6 +1601,7 @@ function Aurora:CreateWindow(config)
 		Theme = { BackgroundColor3 = "ElementHover" },
 		Parent = userPanel,
 	})
+	RegisterUIPart(window, settingsButton, 0)
 	Corner(8, settingsButton)
 	local gear = New("ImageLabel", {
 		Image = Icon(config.SettingsIcon or "rbxassetid://10734950309"),
@@ -1581,7 +1634,7 @@ function Aurora:CreateWindow(config)
 	RegisterUIPart(window, contentPanel, 0)
 	Corner(10, contentPanel)
 	-- square off the top corners (butt joint under the flat topbar); bottom stays round
-	New("Frame", {
+	local contentTopFill = New("Frame", {
 		Name = "TopSquare",
 		Size = UDim2.new(1, 0, 0, 10),
 		Position = UDim2.fromOffset(0, 0),
@@ -1590,6 +1643,7 @@ function Aurora:CreateWindow(config)
 		Theme = { BackgroundColor3 = "Background" },
 		Parent = contentPanel,
 	})
+	RegisterUIPart(window, contentTopFill, 0)
 	window.Topbar = topbar
 	EnsureSeasonalDecor(window, topbar, contentPanel)
 	do
@@ -1911,13 +1965,7 @@ function Aurora:CreateWindow(config)
 			end
 			window.CurrentTab = tab
 			page.Visible = true
-			if pageBg then
-				local uziOn = ShouldUseUziImages() and pageBg.Image ~= "" and pageBg.Parent ~= nil
-				pageBg.Visible = uziOn
-				if uziOn then
-					pageBg.ImageTransparency = Aurora.UziOverlayTransparency
-				end
-			end
+			RefreshWindowPageBg(window)
 			page.CanvasPosition = Vector2.new(0, 0)
 			-- selected tab look (follows UI transparency + Uzi decor on button)
 			button.BackgroundTransparency = UITrans(0)
