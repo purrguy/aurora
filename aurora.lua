@@ -2770,7 +2770,15 @@ function Aurora:CreateWindow(config)
 		------------------------------------------------------------
 		function tab:CreateKeybind(cfg)
 			cfg = cfg or {}
-			local key = cfg.Default or Enum.KeyCode.E
+			local function normalizeKey(k)
+				if k == nil then return Enum.KeyCode.Unknown end
+				if type(k) == "string" then
+					local ok, kc = pcall(function() return Enum.KeyCode[k] end)
+					if ok and typeof(kc) == "EnumItem" then return kc end
+				end
+				return k
+			end
+			local key = normalizeKey(cfg.Default or Enum.KeyCode.E)
 			local listening = false
 			local ignoreUntil = 0
 			local frame = Base(cfg.Description and 52 or 42, false, cfg)
@@ -2863,7 +2871,7 @@ function Aurora:CreateWindow(config)
 			end)
 
 			function object:Set(newKey)
-				if newKey == nil then newKey = Enum.KeyCode.Unknown end
+				newKey = normalizeKey(newKey)
 				key = newKey
 				object.Value = newKey
 				if not listening then
