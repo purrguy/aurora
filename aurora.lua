@@ -287,6 +287,7 @@ local ThemeBindings = {}   -- { Object, Property, Token, Modifier }
 -- Uzi overlays: never destroyed on theme switch — only transparency toggled
 -- entry = { Image = ImageLabel, Base = number (0..1 visible transparency when Uzi on) }
 local UziDecorList = {}
+local ActiveKeybindCancel = nil
 
 local function New(class, props, children)
 	local inst = Instance.new(class)
@@ -2776,6 +2777,7 @@ function Aurora:CreateWindow(config)
 			Labels(frame, cfg.Title or "Keybind", cfg.Description, 110)
 
 			local function keyLabel(k)
+				if k == nil or k == Enum.KeyCode.Unknown or tostring(k) == "Enum.KeyCode.Unknown" then return "None" end
 				if typeof(k) == "EnumItem" then return k.Name end
 				return tostring(k)
 			end
@@ -2798,8 +2800,23 @@ function Aurora:CreateWindow(config)
 
 			local object = { Instance = frame, Value = key, Type = "Keybind" }
 
+			local function stopListening()
+				listening = false
+				button.Text = keyLabel(key)
+				if ActiveKeybindCancel == stopListening then ActiveKeybindCancel = nil end
+			end
+
 			local function beginListen()
+				-- Only one keybind may listen at a time; clicking another bind
+				-- button cancels the previous listener (otherwise one keypress
+				-- would bind every open listener).
+				if ActiveKeybindCancel and ActiveKeybindCancel ~= stopListening then
+					local prev = ActiveKeybindCancel
+					ActiveKeybindCancel = nil
+					pcall(prev)
+				end
 				listening = true
+				ActiveKeybindCancel = stopListening
 				ignoreUntil = tick() + 0.3
 				button.Text = "..."
 			end
@@ -2818,8 +2835,7 @@ function Aurora:CreateWindow(config)
 					end
 					-- Escape cancels rebind — keep previous key, do not show a new one
 					if input.KeyCode == Enum.KeyCode.Escape then
-						listening = false
-						button.Text = keyLabel(key)
+						stopListening()
 						return
 					end
 					-- Unknown / None
@@ -2828,19 +2844,26 @@ function Aurora:CreateWindow(config)
 					end
 					key = input.KeyCode
 					object.Value = key
-					button.Text = keyLabel(key)
 					listening = false
+					if ActiveKeybindCancel == stopListening then ActiveKeybindCancel = nil end
+					button.Text = keyLabel(key)
 					if cfg.Flag then Aurora.Flags[cfg.Flag] = key end
 					if cfg.Changed then task.spawn(cfg.Changed, key) end
 					return
 				end
-				-- Fire callback only when not rebinding
-				if not processed and input.KeyCode == key then
+				-- Fire callback only on an actual bound keyboard key that the
+				-- game did not consume. Unknown matches mouse/touch input, so
+				-- unbound keybinds must never fall through here.
+				if processed then return end
+				if key == nil or key == Enum.KeyCode.Unknown then return end
+				if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+				if input.KeyCode == key then
 					if cfg.Callback then task.spawn(cfg.Callback, key) end
 				end
 			end)
 
 			function object:Set(newKey)
+				if newKey == nil then newKey = Enum.KeyCode.Unknown end
 				key = newKey
 				object.Value = newKey
 				if not listening then
@@ -2848,6 +2871,7 @@ function Aurora:CreateWindow(config)
 				end
 			end
 			function object:Destroy()
+				if ActiveKeybindCancel == stopListening then ActiveKeybindCancel = nil end
 				keyConnection:Disconnect()
 				frame:Destroy()
 			end
